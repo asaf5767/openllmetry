@@ -175,7 +175,12 @@ async def _abuild_from_streaming_response(span, event_logger, response, llm_mode
 
         yield item_to_yield
 
-    handle_streaming_response(span, event_logger, llm_model, response, token_usage)
+    # Pass the accumulated text, matching the sync builder. `response` is the
+    # exhausted async generator; recording it stores its repr as the completion
+    # and skips choice events.
+    handle_streaming_response(
+        span, event_logger, llm_model, complete_response, token_usage
+    )
 
     span.set_status(Status(StatusCode.OK))
     span.end()
