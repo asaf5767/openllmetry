@@ -208,6 +208,17 @@ def _extract_tool_call_data(
     return response
 
 
+def _is_positive_token_count(value: Any) -> bool:
+    """True when a usage field is a number greater than zero.
+
+    Absent fields are None. Comparing those with `>` raises TypeError, which
+    @dont_throw would swallow before the LLM span is ended.
+    """
+    if isinstance(value, bool) or not isinstance(value, (int, float)):
+        return False
+    return value > 0
+
+
 class TraceloopCallbackHandler(BaseCallbackHandler):
     """LangChain callback handler that records chain, tool and LLM runs as spans."""
 
@@ -824,9 +835,16 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
                 or token_usage.get("generated_token_count")
                 or token_usage.get("output_tokens")
             )
-            total_tokens = token_usage.get("total_tokens") or (
-                prompt_tokens + completion_tokens
-            )
+            # Missing per-field counts are None. Adding them, or comparing
+            # them with `>`, raises TypeError. on_llm_end is @dont_throw, so
+            # that abort skipped _end_span and left suppression attached.
+            reported_total = token_usage.get("total_tokens")
+            if reported_total:
+                total_tokens = reported_total
+            elif prompt_tokens is not None and completion_tokens is not None:
+                total_tokens = prompt_tokens + completion_tokens
+            else:
+                total_tokens = None
 
             _set_span_attribute(
                 span, GenAIAttributes.GEN_AI_USAGE_INPUT_TOKENS, prompt_tokens
@@ -840,7 +858,7 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
 
             # Record token usage metrics
             vendor = span.attributes.get(GenAIAttributes.GEN_AI_PROVIDER_NAME, "langchain")
-            if prompt_tokens > 0:
+            if _is_positive_token_count(prompt_tokens):
                 self.token_histogram.record(
                     prompt_tokens,
                     attributes={
@@ -850,7 +868,7 @@ class TraceloopCallbackHandler(BaseCallbackHandler):
                     },
                 )
 
-            if completion_tokens > 0:
+            if _is_positive_token_count(completion_tokens):
                 self.token_histogram.record(
                     completion_tokens,
                     attributes={
