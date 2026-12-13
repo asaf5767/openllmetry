@@ -99,8 +99,13 @@ def _build_from_streaming_response(
 
     complete_response = "".join(text_parts)
 
+    # `response` is the caller's generator and is exhausted by the loop above.
+    # Choice events have to be emitted from the last chunk, which carries the
+    # aggregated candidates. Passing the generator raises AttributeError out of
+    # the user's iteration and skips span.end().
     if emit_events:
-        emit_choice_events(response, event_logger)
+        if last_chunk is not None and getattr(last_chunk, "candidates", None):
+            emit_choice_events(last_chunk, event_logger)
     else:
         if last_chunk is not None and getattr(last_chunk, "candidates", None):
             set_response_attributes(span, last_chunk, llm_model)
@@ -140,8 +145,11 @@ async def _abuild_from_streaming_response(
 
     complete_response = "".join(text_parts)
 
+    # Same as the sync builder: the async generator is exhausted here, so events
+    # must be emitted from the last chunk rather than from `response`.
     if emit_events:
-        emit_choice_events(response, event_logger)
+        if last_chunk is not None and getattr(last_chunk, "candidates", None):
+            emit_choice_events(last_chunk, event_logger)
     else:
         if last_chunk is not None and getattr(last_chunk, "candidates", None):
             set_response_attributes(span, last_chunk, llm_model)
